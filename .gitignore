@@ -1,0 +1,6 @@
+email_config.json
+state.json
+watcher.log
+__pycache__/
+*.pyc
+.DS_Store

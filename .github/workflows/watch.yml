@@ -1,0 +1,52 @@
+name: VPS Stock Watcher
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+    inputs:
+      test_email:
+        description: "发送一封云端测试邮件验证发信配置"
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Restore polling state cache
+        uses: actions/cache/restore@v4
+        with:
+          path: state.json
+          key: vps-watcher-state-${{ github.run_id }}
+          restore-keys: |
+            vps-watcher-state-
+
+      - name: Run VPS stock check
+        env:
+          TZ: Asia/Shanghai
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          SMTP_TO: ${{ secrets.SMTP_TO }}
+        run: |
+          python3 watch_vps.py --once
+          if [ "${{ github.event.inputs.test_email }}" = "true" ]; then
+            python3 watch_vps.py --test-email
+          fi
+
+      - name: Save polling state cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: state.json
+          key: vps-watcher-state-${{ github.run_id }}
