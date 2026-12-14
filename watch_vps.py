@@ -64,20 +64,40 @@ TG_CHANNELS = [
     {"name": "xbuding_vps", "label": "XBuding 实时播报"},
 ]
 
-# 关注的四款传家宝匹配规则（任意一条命中即告警）
+# 关注的传家宝及圣诞/元旦同级新限量款匹配规则（任意一条命中即告警）
 WATCH_RULES = [
     {
         "id": "dmit_eb_wee",
         "label": "DMIT LAX.EB.WEE ($39.9/年)",
-        "patterns": [r"lax\.?eb\.?wee", r"eb\.?wee"],
+        "patterns": [r"lax(?:\.[a-z0-9]+)?\.eb\.wee", r"\blax\b.{0,25}eb\.?wee"],
+        "exclude": r"\b(hkg|tyo|sjc|t1)\b",
+        "require_vendor": r"dmit",
+        "vendor_channel": "dmitnews",
         "buy_url": "https://www.dmit.io/cart.php?a=add&pid=188",
     },
     {
         "id": "dmit_eb_corona",
         "label": "DMIT LAX.EB.CORONA ($49.9/年)",
-        "patterns": [r"lax\.?eb\.?corona", r"eb\.?corona", r"\bcorona\b"],
+        "patterns": [r"lax(?:\.[a-z0-9]+)?\.eb\.corona", r"\bcorona\b"],
+        "exclude": r"\b(hkg|tyo|sjc|t1)\b",
         "require_vendor": r"dmit",
+        "vendor_channel": "dmitnews",
         "buy_url": "https://www.dmit.io/cart.php?a=add&pid=218",
+    },
+    {
+        "id": "dmit_lax_new_limited",
+        "label": "DMIT 洛杉矶 Pro.MALIBU / Pro.WEE / 新限量款",
+        "patterns": [
+            r"lax(?:\.[a-z0-9]+)?\.pro\.malibu",
+            r"\bmalibu\b",
+            r"lax(?:\.[a-z0-9]+)?\.pro\.wee",
+            r"lax\.(?:an[45]|v\d+)\.(?:eb|pro)\.(?:wee|corona|malibu|intro|tiny|lite|special|holiday|xmas|newyear)",
+            r"lax(?:\.[a-z0-9]+)?\.eb\.(?:intro|tiny|lite|special)",
+        ],
+        "exclude": r"\b(hkg|tyo|sjc|t1)\b",
+        "require_vendor": r"dmit",
+        "vendor_channel": "dmitnews",
+        "buy_url": "https://www.dmit.io/cart.php",
     },
     {
         "id": "bwh_megabox_pro",
@@ -91,10 +111,23 @@ WATCH_RULES = [
         "patterns": [r"biggerbox[\s\-_]*pro"],
         "buy_url": "https://bwh81.net/cart.php?a=add&pid=156",
     },
+    {
+        "id": "bwh_new_box_limited",
+        "label": "搬瓦工 新限量版 / Box 系列",
+        "patterns": [
+            r"\b(?:mini|bigger|mega|power|super|ultra)box\b",
+            r"\bthe[\s\-_]*plan\b",
+            r"limited[\s\-_]*edition",
+            r"限量版",
+        ],
+        "require_vendor": r"搬瓦工|bandwagon|bwh",
+        "vendor_channel": "bwh88",
+        "buy_url": "https://bwh81.net/cart.php",
+    },
 ]
 
 # 排除明显的“已缺货/售罄”通知，避免误报
-OOS_NOISE_RE = re.compile(r"(out of stock|sold out|已售罄|已缺货|无货|补货结束|已抢光)", re.I)
+OOS_NOISE_RE = re.compile(r"(❌|out of stock|sold out|已售罄|售罄|已缺货|无货|补货结束|已抢光)", re.I)
 
 BASE_DIR = Path(__file__).resolve().parent
 STATE_FILE = BASE_DIR / "state.json"
@@ -315,7 +348,10 @@ def match_watch_rule(channel_name: str, text: str) -> dict | None:
     if not text or OOS_NOISE_RE.search(text):
         return None
     for rule in WATCH_RULES:
-        if "require_vendor" in rule and channel_name != "dmitnews":
+        if "exclude" in rule and re.search(rule["exclude"], text, re.I):
+            continue
+        vendor_ch = rule.get("vendor_channel", "dmitnews")
+        if "require_vendor" in rule and channel_name != vendor_ch:
             if not re.search(rule["require_vendor"], text, re.I):
                 continue
         if any(re.search(pat, text, re.I) for pat in rule["patterns"]):
@@ -406,7 +442,7 @@ def main() -> int:
         return 0
 
     print(f"🚀 VPS 传家宝补货监控已启动 | 每 {interval} 秒巡检一次 | 自动开网页: {args.auto_open}")
-    print("   监控目标: 搬瓦工 MegaBox-Pro / BiggerBox-Pro | DMIT LAX.EB.WEE / LAX.EB.CORONA")
+    print("   监控目标: 搬瓦工 Box/限量版 | DMIT LAX.EB (WEE/CORONA/新AN5) & LAX.Pro (MALIBU/WEE)")
     print("   按 Ctrl+C 随时停止。\n")
     try:
         while True:

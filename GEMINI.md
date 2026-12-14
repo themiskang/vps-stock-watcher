@@ -8,7 +8,7 @@ Python 3 stdlib + macOS launchd + GitHub Actions
 </directory>
 
 <config>
-watch_vps.py - Polls BandwagonHost cart pages (PID 156/157) and public Telegram restock channels (dmitnews, bwh88, hostmonit, xbuding_vps); fires macOS notifications, SMTP emails (via env secrets or local email_config.json), optional Bark alerts, and trims watcher.log
+watch_vps.py - Polls BandwagonHost cart pages (PID 156/157) and public Telegram restock channels (dmitnews, bwh88, hostmonit, xbuding_vps) for BWH Box/Limited plans and DMIT LAX EB/Pro (WEE/CORONA/MALIBU/AN5) plans; fires macOS notifications, SMTP emails (via env secrets or local email_config.json), optional Bark alerts, and trims watcher.log
 .github/workflows/watch.yml - Runs watch_vps.py every 5 minutes on ubuntu-latest with actions/cache state persistence and encrypted SMTP Secrets
 setup_email.sh - Interactive CLI to save local chmod-600 email_config.json and verify delivery
 start_watcher.sh - One-line shell launcher for interactive foreground polling on macOS
