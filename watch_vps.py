@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 [INPUT]: depends on Python 3 stdlib (urllib, json, re, time, subprocess, pathlib, argparse) and macOS osascript
-[OUTPUT]: polls BandwagonHost cart pages, NovixLink store pages, and public Telegram restock channels, persists state.json, triggers macOS notifications, SMTP emails, and optional Bark alerts
+[OUTPUT]: polls BandwagonHost cart pages and public Telegram restock channels, persists state.json, triggers macOS notifications, SMTP emails, and optional Bark alerts
 [POS]: standalone entry point of vps-stock-watcher; requires zero AI tokens and zero third-party packages
 [PROTOCOL]: Update this header on change, then check GEMINI.md
 """
@@ -56,17 +56,6 @@ BWH_TARGETS = [
     },
 ]
 
-# NovixLink 官网商品页直查目标（锁定无优化洛杉矶 Cogent 双 ISP 落地款）
-NOVIXLINK_TARGETS = [
-    {
-        "id": "novixlink_lax_bgp_lite",
-        "name": "NovixLink LAX-BGP Lite (CA$5.99≈¥29.95/月 · 洛杉矶Cogent双ISP落地)",
-        "title_needle": "LAX-BGP Lite",
-        "url": "https://novixlink.com/store/us-la-isp/",
-        "note": "仅买月付！开机先别跑测速（保持 <10GB 享 24h 退款），先查 Spur/IPinfo 并实测 Claude 订阅页。",
-    },
-]
-
 # 公开 Telegram 补货频道（官方预览页 t.me/s/，专门捕捉 DMIT EB 神机与突发新 PID）
 TG_CHANNELS = [
     {"name": "dmitnews", "label": "DMIT 官方频道"},
@@ -101,13 +90,6 @@ WATCH_RULES = [
         "label": "搬瓦工 BiggerBox-Pro ($39/年)",
         "patterns": [r"biggerbox[\s\-_]*pro"],
         "buy_url": "https://bwh81.net/cart.php?a=add&pid=156",
-    },
-    {
-        "id": "novixlink_lax_bgp_lite",
-        "label": "NovixLink LAX-BGP Lite (CA$5.99≈¥29.95/月)",
-        "patterns": [r"lax[\s\-_]*bgp[\s\-_]*lite", r"cogent.{0,40}5\.99", r"5\.99.{0,40}cogent"],
-        "require_vendor": r"novixlink|诺联",
-        "buy_url": "https://novixlink.com/store/us-la-isp/",
     },
 ]
 
@@ -230,11 +212,9 @@ def notify_email(title: str, message: str, url: str = "") -> bool:
         extra_tip = ""
         if "搬瓦工" in title or "bwh81.net" in (url or ""):
             extra_tip = "搬瓦工通用优惠码: BWHCGLUKKB\n"
-        elif "novixlink" in title.lower() or "novixlink.com" in (url or ""):
-            extra_tip = "提示: 仅选月付！开机先别跑测速（保持 <10GB 享 24h 退款），先测 Spur/IPinfo 与 Claude 订阅页。\n"
 
         body = (
-            f"🔥 监控到目标 VPS 补货！\n\n"
+            f"🔥 监控到传家宝 VPS 补货！\n\n"
             f"时间: {now_str()}\n"
             f"项目: {title}\n"
             f"详情: {message}\n"
@@ -301,70 +281,6 @@ def check_bwh(state: dict, auto_open: bool) -> None:
                 # 确认缺货时清除冷却，下次一有货立即弹
                 state["last_alert_ts"].pop(item["id"], None)
                 print(f"  [-] {item['name']}: 暂无货 (HTTP {status})")
-        except Exception as exc:
-            print(f"  [!] {item['name']} 检测异常: {exc}")
-
-
-# ============================================================================
-# 引擎 1.5：NovixLink 官网直查（按商品卡片结构化判定，中英文页面均精准）
-# ============================================================================
-
-NOVIXLINK_OOS_QTY_RE = re.compile(r"(全部售罄|售罄|已售罄|无货|out of stock|sold out)", re.I)
-
-
-def parse_novixlink_card_stock(page_html: str, title_needle: str, base_url: str) -> tuple[bool | None, str, str]:
-    """解析 NovixLink 商品卡片库存。返回 (in_stock_or_none, qty_label, buy_url)。"""
-    cards = re.split(r'(?=<h3\s+class="package-title")', page_html)
-    target_card = None
-    for card in cards[1:]:
-        title_m = re.search(r'<h3\s+class="package-title"[^>]*>(.*?)</h3>', card, re.S)
-        if not title_m:
-            continue
-        card_title = html_lib.unescape(re.sub(r"<[^>]+>", "", title_m.group(1))).strip()
-        if title_needle.lower() in card_title.lower():
-            # 截断在下一个商品列之前，防止串读相邻卡片按钮
-            target_card = card.split('<div class="col">', 1)[0]
-            break
-
-    if not target_card:
-        return None, "未找到目标商品卡片", base_url
-
-    qty_m = re.search(r'<div\s+class="package-qty"[^>]*>(.*?)</div>', target_card, re.S)
-    qty_text = html_lib.unescape(re.sub(r"<[^>]+>", "", qty_m.group(1))).strip() if qty_m else ""
-
-    btn_m = re.search(r'<a\b([^>]*)>(.*?)</a>', target_card, re.S)
-    if not btn_m:
-        return None, qty_text or "未找到操作按钮", base_url
-
-    attrs = btn_m.group(1)
-    href_m = re.search(r'href="([^"]+)"', attrs)
-    href = html_lib.unescape(href_m.group(1)).strip() if href_m else ""
-    buy_url = urllib.parse.urljoin(base_url, href) if href else base_url
-
-    is_restock_notifier = "product_restock_notifier" in href.lower()
-    is_order_btn = ("btn-order-now" in attrs.lower()) or bool(re.search(r'id="product\d+-order-button"', attrs, re.I))
-    is_oos_qty = bool(qty_text and NOVIXLINK_OOS_QTY_RE.search(qty_text))
-
-    in_stock = is_order_btn and (not is_restock_notifier) and (not is_oos_qty)
-    return in_stock, qty_text or ("可下单" if in_stock else "预订补货"), buy_url
-
-
-def check_novixlink(state: dict, auto_open: bool) -> None:
-    for item in NOVIXLINK_TARGETS:
-        try:
-            status, body = fetch_text(item["url"])
-            if status != 200:
-                print(f"  [!] {item['name']}: 页面状态异常 (HTTP {status})")
-                continue
-            in_stock, qty_label, buy_url = parse_novixlink_card_stock(body, item["title_needle"], item["url"])
-            if in_stock is True:
-                msg = f"NovixLink 官网现货（{qty_label}）！{item['note']}"
-                trigger_alert(state, item["id"], item["name"], msg, buy_url, auto_open)
-            elif in_stock is False:
-                state["last_alert_ts"].pop(item["id"], None)
-                print(f"  [-] {item['name']}: 暂无货 ({qty_label})")
-            else:
-                print(f"  [!] {item['name']}: 页面解析异常 ({qty_label})")
         except Exception as exc:
             print(f"  [!] {item['name']} 检测异常: {exc}")
 
@@ -458,7 +374,6 @@ def run_once(auto_open: bool) -> None:
     state = load_state()
     print(f"[{now_str()}] 开始本轮库存巡检...")
     check_bwh(state, auto_open=auto_open)
-    check_novixlink(state, auto_open=auto_open)
     check_tg_channels(state, auto_open=auto_open)
     save_state(state)
 
@@ -490,8 +405,8 @@ def main() -> int:
         run_once(auto_open=args.auto_open)
         return 0
 
-    print(f"🚀 VPS 补货监控已启动 | 每 {interval} 秒巡检一次 | 自动开网页: {args.auto_open}")
-    print("   监控目标: 搬瓦工 MegaBox/BiggerBox-Pro | DMIT LAX.EB.WEE/CORONA | NovixLink LAX-BGP Lite")
+    print(f"🚀 VPS 传家宝补货监控已启动 | 每 {interval} 秒巡检一次 | 自动开网页: {args.auto_open}")
+    print("   监控目标: 搬瓦工 MegaBox-Pro / BiggerBox-Pro | DMIT LAX.EB.WEE / LAX.EB.CORONA")
     print("   按 Ctrl+C 随时停止。\n")
     try:
         while True:
